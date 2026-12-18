@@ -134,3 +134,83 @@ def classify_transfer(snr_half, snr_full, snr_robust, writes_per_cell, endurance
 def classify_build(*args, **kwargs):
     """Phase-2 in-fabric build verdict — NOT YET FROZEN. Freeze before the build run."""
     raise NotImplementedError("classify_build is frozen before Phase 2, not before Phase 0.")
+
+
+# --- Phase 1b: the in-fabric redirect gate -----------------------------------------------------------
+# Fraction of held-out seeds that must individually reach PASS_SNR, so a mean carried by a few seeds
+# cannot pass.
+MIN_FRAC_PASS = 0.75
+
+
+def classify_infabric(snr_candidate, frac_pass, snr_mismatch, frac_pass_mismatch, snr_guard, is_physical,
+                      read_pairs, read_budget, max_pulses_per_cell, endurance_budget,
+                      params_confirmed=False):
+    """Phase-1b gate: does ONE pre-registered in-fabric rule learn at sigma_fg? FROZEN 2026-12-18.
+
+    Unlike classify_h5 / classify_transfer, this gate keys on an in-fabric object: the candidate must be
+    physical on both audit axes to pass. All SNRs are FINAL-state (the weights the run ends on), not the
+    best-so-far checkpoint the earlier gates score, because a device cannot pick its best checkpoint.
+
+    Two tiers. `status` is the rule with an IDEAL per-edge averager. `in_fabric_achieved` additionally
+    requires the same rule to pass with a pre-registered REALISTIC averager (a fixed free/nudged gain
+    mismatch), because an idealized pass is not a realistic pass.
+
+    Inputs (reported by infabric_gate, on held-out seeds never used to choose the configuration):
+      snr_candidate        mean final-state SNR of the pre-registered candidate at sigma_fg, independent
+                           free/nudged reads, FG nominal device, ideal averager.
+      frac_pass            fraction of those seeds with SNR >= PASS_SNR.
+      snr_mismatch         the same, with the pre-registered averager gain mismatch.
+      frac_pass_mismatch   fraction of those seeds with SNR >= PASS_SNR.
+      snr_guard            mean final-state SNR of the known-good vendored two-read rule with clean reads,
+                           run through the same harness. Harness-integrity guard.
+      is_physical          the candidate's two-axis audit is physical on both axes.
+      read_pairs           free/nudged read pairs the candidate used per training run.
+      read_budget          the pre-registered cap on read_pairs.
+      max_pulses_per_cell  most write pulses any one cell received in any run.
+      endurance_budget     the FG program/erase budget (fg_params).
+      params_confirmed     True once the FG parameters are measured on a real device.
+
+    Verdict:
+      INVALID    snr_guard < PASS_SNR (the harness does not reproduce a known-good learner), or any SNR
+                 is not finite (a run failed). No verdict.
+      FORECLOSE  endurance blown, or snr_candidate < FORECLOSE_SNR.
+      PASS       snr_candidate >= PASS_SNR and frac_pass >= MIN_FRAC_PASS, physical on both axes, within
+                 the read budget and endurance. An IDEALIZED pass unless in_fabric_achieved is also True.
+      BOUNDARY   otherwise (marginal; or it learns but is not in-fabric; or it learns over budget).
+    Elevated: robust_to_mismatch, in_fabric_achieved (= PASS and robust_to_mismatch), idealized_pass_only.
+    """
+    finite = all(x == x and abs(x) != float("inf") for x in (snr_candidate, snr_mismatch, snr_guard))
+    endurance_ok = max_pulses_per_cell <= endurance_budget
+    within_read_budget = read_pairs <= read_budget
+    guard_ok = finite and snr_guard >= PASS_SNR
+    if not guard_ok:
+        status = "INVALID"
+    elif (not endurance_ok) or snr_candidate < FORECLOSE_SNR:
+        status = "FORECLOSE"
+    elif (snr_candidate >= PASS_SNR and frac_pass >= MIN_FRAC_PASS and bool(is_physical)
+          and within_read_budget):
+        status = "PASS"
+    else:
+        status = "BOUNDARY"
+    robust = bool(finite and snr_mismatch >= PASS_SNR and frac_pass_mismatch >= MIN_FRAC_PASS)
+    return {
+        "status": status,
+        "in_fabric_achieved": status == "PASS" and robust,
+        "idealized_pass_only": status == "PASS" and not robust,
+        "robust_to_mismatch": robust,
+        "snr_candidate": float(snr_candidate),
+        "frac_pass": float(frac_pass),
+        "snr_mismatch": float(snr_mismatch),
+        "frac_pass_mismatch": float(frac_pass_mismatch),
+        "snr_guard": float(snr_guard),
+        "guard_ok": bool(guard_ok),
+        "is_physical": bool(is_physical),
+        "read_pairs": int(read_pairs),
+        "read_budget": int(read_budget),
+        "within_read_budget": bool(within_read_budget),
+        "max_pulses_per_cell": int(max_pulses_per_cell),
+        "endurance_budget": int(endurance_budget),
+        "endurance_ok": bool(endurance_ok),
+        "params_confirmed": bool(params_confirmed),
+        "provisional": not bool(params_confirmed),
+    }
