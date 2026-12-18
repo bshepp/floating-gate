@@ -10,12 +10,16 @@ isolated gate and updates it by a *physical* tunneling / hot-carrier injection e
 two-read rule forecloses on read noise. **Phase 1** (transfer gate at FG-realistic write-side params,
 2026-06-25) → **PASS (inference-grade)**: the buildable rule learns at a high-precision closed-loop FG
 operating point (`snr_half=10.9`, endurance fine), so a tapeout is *earned for an FG inference
-accelerator* — but the genuinely in-fabric rule **forecloses** (on both read noise *and* the FG write
-side; multi-read averaging cannot rescue it), so **in-fabric learning is not achieved**. The binding
-non-ideality is the FG **update nonlinearity**, not precision/retention (ν=3 forecloses even at infinite
-precision; ν→0 co-design or closed-loop compensation required). The next move is the open
-*read-noise-robust **in-fabric** update* problem (or a characterization tapeout to confirm the
-provisional params). See `docs/superpowers/findings/2026-06-25-phase1-transfer-sim-gate-findings.md`.
+accelerator* — but the genuinely in-fabric rule **forecloses**, so **in-fabric learning is not achieved**.
+For the buildable rule the binding non-ideality is the FG **update nonlinearity**, not precision or
+retention (ν=3 forecloses even at infinite precision; ν→0 co-design or closed-loop compensation required).
+**Follow-up** (2026-12-16, post-hoc; corrects the original Phase-1 attribution): the in-fabric rule dies on
+read noise, not on the write side alone: with clean reads it passes at the same operating point (SNR 6.57).
+The write side still matters, because unequal up/down pulses turn noise-scrambled signs into a drift to the
+device's symmetry point, which is why averaging 10⁴ reads does not rescue it. The next move is an in-fabric
+update that addresses both, in sim, behind a new pre-registered gate. See
+`docs/superpowers/findings/2026-06-25-phase1-transfer-sim-gate-findings.md` and
+`docs/superpowers/findings/2026-12-16-phase1-noise-interaction-findings.md`.
 **Aspirational / trailing:** no floating-gate device is owned or buyable (see below), so the operating
 point is provisional and nothing is built until access is secured.
 
