@@ -74,12 +74,14 @@ Internal consistency: three sweep cells repeat gate cells on the first ten seeds
 
 ### Post-hoc measurements (exploratory, pilot seeds 0–9, made after the gate; no verdict reads them)
 
+Artifact `averager_mismatch_parity3.json`; reproduce with `python averager_mismatch.py --nproc 6`.
+
 **Size of the contrast against what each phase integrates** (clean reads; medians over edges and seeds;
 "trained" is after 300 clean writes at that `β`). `S` is the per-edge co-content summed over patterns, the
 quantity the integrator accumulates in each phase. "Leak ratio" is `1e-3 · |S_nudged|` divided by
 `|S_nudged − S_free|`: the term a 0.1% gain error adds, relative to the contrast the rule needs.
 
-| `β` | edge class | state | `|S_nudged|` | `|S_nudged − S_free|` | leak ratio (median) | edges with ratio > 1 |
+| `β` | edge class | state | `S_nudged` (magnitude) | contrast (magnitude) | leak ratio (median) | edges with ratio > 1 |
 |---|---|---|---|---|---|---|
 | 10 | input→hidden | init | 9.27 | 0.0082 | 1.1 | 65% |
 | 10 | input→hidden | trained | 8.97 | 0.0019 | 4.3 | 83% |
@@ -91,6 +93,26 @@ quantity the integrator accumulates in each phase. "Leak ratio" is `1e-3 · |S_n
 | 20 | input→hidden | trained | 9.02 | 0.0030 | 3.0 | 68% |
 | 3 | input→hidden | init | 9.27 | 0.0025 | 3.8 | 100% |
 | 3 | input→hidden | trained | 9.05 | 0.00063 | 13 | 94% |
+
+**Voltage scale of the same contrast** (`β=10`, clean reads, medians over patterns, edges and seeds). The
+nudge moves a hidden node by 6.4 mV at init and 3.7 mV after training. An input synapse has 1.26 V across
+it at init and 1.25 V after training. Per pattern, then, the nudge changes the voltage across an input
+synapse by about 0.5% at init and 0.3% after training.
+
+**A symmetry of the task.** The 8 input patterns are closed under negation, parity-3 labels flip sign with
+the pattern, and the network is odd. Checked directly on 10 seeds, at init and after training, for `β` of
+3, 10 and 20: the free and nudged node voltages of pattern `−x` are the negatives of those of `x`
+(maximum deviation exactly 0). So any per-edge quantity that
+is odd in the voltages sums to exactly zero over the pattern set, and only even quantities, such as the
+co-content, survive the sum.
+
+**Averager gain error × nudge strength** (the candidate's rule, read budget and final-state scoring; only
+`β` and the gain error change). SNR (seeds ≥ 3, of 10).
+
+| `β` | gain error 0 | 3e-4 | 1e-3 | 3e-3 |
+|---|---|---|---|---|
+| 10 | 5.88 (10) | 4.96 (10) | 2.20 (3) | 0.19 (0) |
+| 20 | 5.68 (10) | 5.09 (10) | 3.49 (6) | 1.12 (0) |
 
 ---
 
@@ -120,16 +142,20 @@ vendored effective-noise path (5.70 against 5.78; 0 at K=100 in both) says Phase
 was sound. Its negative result came from the weak nudge.
 
 **3. What failed, and why.** The pass does not survive a 0.1% gain error between the two phases of the
-averager (2.50, 7 of 20). The tolerance sits between 1e-4 (10/10) and 1e-3 (3/10). The post-hoc measurement
-gives the mechanism. On the input→hidden edges each phase integrates a co-content of about 9, because
+averager (2.50, 7 of 20). The tolerance sits between 1e-4 (10/10) and 1e-3 (3/10) in the gate's sweep;
+the post-hoc grid narrows it to between 3e-4 (10/10) and 1e-3 (3/10) on the pilot seeds. The post-hoc
+measurement gives the mechanism. On the input→hidden edges each phase integrates a co-content of about 9, because
 those edges carry the drive voltage whether or not there is anything to learn. The contrast the rule needs
 is about 0.008 at init and 0.002 once trained: **one part in a thousand of what is integrated, falling to
-one part in five thousand**. A 0.1% gain error therefore adds a term as large as the signal at init and four times
-larger after training, with a fixed sign per edge. Those edges are then written by the sign of their gain
+one part in five thousand**. Two factors multiply to give that: the nudge changes the voltage
+across an input synapse by only 0.3–0.5% per pattern, and the per-pattern contributions then mostly cancel
+when summed over the 8 patterns. A 0.1% gain error therefore adds a term as large as the signal at init
+and four times larger after training, with a fixed sign per edge. Those edges are then written by the sign of their gain
 error, not by the gradient. They are 48 of the 80 weights.
 
 This is a bias, not noise, so more averaging cannot remove it. A stronger nudge helps only in proportion,
-and `β` is capped near 20–30 by overshoot (pilots). The same arithmetic applies to any fixed per-edge
+and `β` is capped near 20–30 by overshoot (pilots). The post-hoc grid agrees: at `β=20` a 0.1% error reads
+3.49 (6/10) against 2.20 (3/10) at `β=10`, which is better and still short of the 75% seed bar. The same arithmetic applies to any fixed per-edge
 offset in the integrator.
 
 **4. Who computes the update?** Each edge does, from its own terminal voltages in two phases, through its
@@ -137,7 +163,7 @@ own integrator and comparator, followed by a physical pulse. No gradient is comp
 remains outside is the pattern and phase clock, the nudge at the output node (which carries the target),
 the program-verify write controller the nominal device assumes, and the stop. None of them computes a
 gradient. But the per-edge integrator is hardware a bare floating-gate crossbar does not have, and this
-gate says it must hold its two phases matched to about one part in 10⁴. Under the pre-registered
+gate says it must hold its two phases matched to a few parts in 10⁴. Under the pre-registered
 definition that is an idealized pass, not in-fabric learning.
 
 **5. Cost, for scale.** One run is 3×10⁶ read pairs, or 4.8×10⁷ network relaxations, for 300 writes.
@@ -152,11 +178,11 @@ checkpoint.
   `β=0.1` rule (pilot: 15.5, 10/10 at 1000 writes). The harness is not in doubt (pin tests, cross-check,
   exact repeats), but a future gate should give the guard a seed floor or a longer run.
 - **0.1% is my choice of "realistic".** It was fixed before any mismatch run, as the effective error after
-  any cancellation. A circuit that puts both phases through one gain path, or chops with a residual below
-  1e-4, would pass this sweep. The model cannot say whether such a circuit exists per synapse: its own
+  any cancellation. A circuit that puts both phases through one gain path, or chops with a residual of
+  3e-4 or less, would pass these sweeps. The model cannot say whether such a circuit exists per synapse: its own
   chopping cancels exactly by construction, which is why no gate swept it.
 - **Sweeps are 10 seeds, one knob at a time.** `β=20` reading higher than `β=10` (6.30 against 5.60) is
-  within seed spread.
+  within seed spread; on the pilot seeds the order reverses (5.68 against 5.88).
 - **Provisional device parameters** (literature values, `params_confirmed=False`); **parity-3, one
   topology**; independent free/nudged reads (the hard case); one evaluation noise stream shared by seeds.
 - **The held-out seeds are now used.** Any further gate needs new ones.
@@ -169,8 +195,8 @@ Recorded, not asserted: **`PASS` at tier 1, `idealized_pass_only`. `in_fabric_ac
 
 - The read-noise foreclosure of the in-fabric rule (Phases 0 and 1) is **lifted in principle**: it was a
   property of the weak nudge and single reads, not of the rule.
-- It is **replaced by a matching requirement** on a per-synapse integrator (about 1e-4), which the
-  pre-registered realistic tier (1e-3) fails.
+- It is **replaced by a matching requirement** on a per-synapse integrator (3e-4 passes, 1e-3 fails), which
+  the pre-registered realistic tier (1e-3) does not meet.
 - Project hard rule 2 is unaffected: nothing here moves the gradient off the array, and nothing here earns
   an in-fabric learning claim.
 
@@ -179,11 +205,14 @@ Recorded, not asserted: **`PASS` at tier 1, `idealized_pass_only`. `in_fabric_ac
 1. **No change to the tapeout position.** Phase 1's inference-grade PASS stands; an in-fabric learning
    tapeout is still not earned.
 2. **The open question is now a circuit question**, and this simulator cannot answer it: can a per-synapse
-   two-phase integrator present an effective phase mismatch near 1e-4, for example by using one gain path
-   for both phases or by chopping? An answer needs a residual figure from circuit literature or SPICE. With
+   two-phase integrator present an effective phase mismatch of about 3e-4 or less, for example by using one
+   gain path for both phases or by chopping? An answer needs a residual figure from circuit literature or SPICE. With
    that number, the existing `gain_mismatch` sweep already says pass or fail.
-3. **A rule that does not subtract two large numbers** would sidestep the requirement: one that integrates
-   a small per-edge quantity directly. None has been piloted. It would need pilots on seeds 0–9 and a new
-   pre-registered gate on fresh seeds.
+3. **A rule that does not subtract two large numbers** might sidestep the requirement: one that measures
+   the small change in each synapse's voltage directly and integrates that. None has been piloted, and
+   **parity-3 with ±1 inputs is the wrong task to pilot it on.** By the symmetry recorded above, a fixed
+   offset in such a measurement would cancel exactly over the pattern set, so the rule would look immune
+   to its main non-ideality for a reason that does not transfer to other tasks. A fair test needs a task
+   without that symmetry, pilots on seeds 0–9, and a new pre-registered gate on fresh seeds.
 4. **Stopping here is also a clean result.** "In-fabric contrastive learning on this array needs
-   part-in-10⁴ per-synapse matching" is a reusable transfer lesson for the commons.
+   per-synapse phase matching of a few parts in 10⁴" is a reusable transfer lesson for the commons.

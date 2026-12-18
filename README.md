@@ -22,8 +22,9 @@ device's symmetry point, which is why averaging 10⁴ reads does not rescue it a
 only**: the same in-fabric rule with a strong nudge (`β=10`) and each synapse averaging its own contrast
 over 10⁴ read pairs learns at `σ_fg` (SNR 5.70, 19/20 seeds). It fails the pre-registered realistic tier:
 with a 0.1% gain error in that per-synapse averager it reads 2.50 (7/20), so `in_fabric_achieved=False`.
-The read-noise wall is lifted in principle and replaced by a matching requirement of about one part in 10⁴
-on a per-synapse integrator, which is a circuit question this simulator cannot settle. See
+The read-noise wall is lifted in principle and replaced by a matching requirement of a few parts in 10⁴
+on a per-synapse integrator (3e-4 passes, 1e-3 fails), which is a circuit question this simulator cannot
+settle. See
 `docs/superpowers/findings/2026-06-25-phase1-transfer-sim-gate-findings.md`,
 `docs/superpowers/findings/2026-12-16-phase1-noise-interaction-findings.md` and
 `docs/superpowers/findings/2026-12-18-phase1b-infabric-redirect-gate-findings.md`.
@@ -106,6 +107,7 @@ noise_interaction.py  # Phase 1 post-hoc diagnostic -> noise_interaction_parity3
 batched.py            # batched two-phase solvers, pinned to the vendored solver (speed only)
 accumulate_fire.py    # the in-fabric rule with per-edge averaging (and its averager non-idealities)
 infabric_gate.py      # Phase 1b runner           -> infabric_parity3.json
+averager_mismatch.py  # Phase 1b post-hoc diagnostic -> averager_mismatch_parity3.json
 audit.py              # two-axis audit (gradient source x write mechanism), ported from commons
 vendor_02/            # 02's sim, ported verbatim; do not edit
 tests/                # one pytest module per source module (PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q)
