@@ -29,6 +29,29 @@ def test_zero_threshold_single_cycle_is_the_vendored_sign_rule(net, sigma):
     np.testing.assert_allclose(ours["g_final"], ref["g_final"], atol=1e-12)
 
 
+def test_a_noisy_window_sums_the_vendored_per_pair_contrasts(net):
+    """The gate's code path (many noisy pairs per window, warm-started, strong nudge) against the vendored
+    solver, pair by pair."""
+    from coupled import _SIGMA, free_voltages, nudged_solve
+    from manhattan import init_conductances
+    topo, X, y, phi, dphi, s_fn = _build()
+    cfg, B, beta = fg_device_config(), 5, 10.0
+    ours = _run(net, seed=3, beta=beta, theta=1e12, chunk=B, n_chunks=1, train_sigma=0.01)["acc_final"]
+    rng = np.random.default_rng(3)
+    g = init_conductances(topo, rng, cfg)
+    span = cfg.g_max - cfg.g_min
+    n1, n2 = rng.normal(size=(B, g.size)), rng.normal(size=(B, g.size))
+    ref = np.zeros(topo.n_params)
+    for k in range(B):
+        gf = np.clip(g + 0.01 * span * n1[k], cfg.g_min, cfg.g_max)
+        gn = np.clip(g + 0.01 * span * n2[k], cfg.g_min, cfg.g_max)
+        Vf = free_voltages(topo, gf, X, phi, dphi, 1.5)
+        Vn = nudged_solve(topo, gn, X, y, phi, dphi, 1.5, beta, 0.3, Vf=Vf)
+        for (a, b, idx) in topo.param_edges:
+            ref[idx] += _SIGMA * float(np.sum(s_fn(Vn[:, a] - Vn[:, b]) - s_fn(Vf[:, a] - Vf[:, b]))) / beta
+    np.testing.assert_allclose(ours, ref, rtol=1e-7, atol=1e-10)
+
+
 def test_deterministic(net):
     a, b = _run(net, train_sigma=0.01, chunk=5, theta=0.5), _run(net, train_sigma=0.01, chunk=5, theta=0.5)
     assert np.array_equal(a["g_final"], b["g_final"]) and a["n_pulses"] == b["n_pulses"]
@@ -72,6 +95,27 @@ def test_gain_mismatch_and_leak_change_the_run(net):
                                                       gain_mismatch=0.05)["acc_final"])
     assert not np.array_equal(base["acc_final"], _run(net, chunk=4, theta=0.2, train_sigma=0.01,
                                                       leak=0.01)["acc_final"])
+
+
+def test_leak_discounts_older_read_pairs_within_a_window(net):
+    kw = dict(theta=1e12, chunk=50, n_chunks=1, beta=10.0)     # clean reads: every pair adds the same c
+    ideal = _run(net, **kw)["acc_final"]                      # = 50 * c
+    lam = 0.02
+    leaky = _run(net, leak=lam, **kw)["acc_final"]            # = c * sum_j (1 - lam)**j
+    np.testing.assert_allclose(leaky, ideal / 50 * (1 - (1 - lam) ** 50) / lam, rtol=1e-9)
+    two = _run(net, leak=lam, theta=1e12, chunk=25, n_chunks=2, beta=10.0)["acc_final"]
+    np.testing.assert_allclose(two, leaky, rtol=1e-9)         # the window boundary does not matter
+
+
+def test_chopping_cancels_the_leaked_common_term(net):
+    # Clean reads, no writes: every pair is identical, so the sums are exact multiples of one contrast.
+    kw = dict(theta=1e12, chunk=6, n_chunks=1, beta=10.0)
+    ideal = _run(net, **kw)["acc_final"]
+    raw = _run(net, gain_mismatch=0.05, **kw)
+    chopped = _run(net, gain_mismatch=0.05, chop=True, **kw)
+    np.testing.assert_allclose(chopped["acc_final"], (1.0 + chopped["gain_err"] / 2.0) * ideal, rtol=1e-9)
+    assert np.max(np.abs(raw["acc_final"] - ideal)) > 100 * np.max(np.abs(chopped["acc_final"] - ideal))
+    assert np.array_equal(_run(net, chop=True, **kw)["acc_final"], ideal)     # no mismatch: chop is a no-op
 
 
 def test_curve_records_cycles_and_snr_is_nonnegative(net):

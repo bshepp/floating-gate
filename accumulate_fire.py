@@ -50,7 +50,7 @@ def _noisy_pairs(g, sigma, common, cfg, rng, B):
 
 
 def train_accumulate_fire(net, cfg, *, seed, beta, theta, chunk, n_chunks, train_sigma, common=0.0,
-                          leak=0.0, gain_mismatch=0.0, target=TARGET, record_every=0):
+                          leak=0.0, gain_mismatch=0.0, chop=False, target=TARGET, record_every=0):
     """Train with the accumulate-and-fire rule.
 
     Each of `n_chunks` checks runs `chunk` read pairs, adds every edge's contrast to that edge's
@@ -58,9 +58,14 @@ def train_accumulate_fire(net, cfg, *, seed, beta, theta, chunk, n_chunks, train
     those accumulators. Read budget = chunk * n_chunks pairs.
 
     Accumulator non-idealities (both 0 = ideal):
-      leak           fraction of the stored sum lost per read pair.
+      leak           fraction of the stored sum lost per read pair (applied pair by pair, so a pair read
+                     j pairs before the check counts with weight (1 - leak)**j).
       gain_mismatch  std of a fixed per-edge gain error between the two phases: the edge integrates
                      (1 + e)*S_nudged - S_free, so a share e of the large common term leaks into the sum.
+      chop           swap which phase gets the (1 + e) gain on alternate read pairs. This is IDEAL chopping:
+                     the leaked term cancels exactly, leaving only a harmless gain (1 + e/2). It shows
+                     why chopping helps; it cannot say how well real chopping works, so no gate sweeps it.
+                     Read `gain_mismatch` as the effective error left after any such cancellation.
     """
     topo = net.topo
     rng = np.random.default_rng(seed)
@@ -78,7 +83,13 @@ def train_accumulate_fire(net, cfg, *, seed, beta, theta, chunk, n_chunks, train
         dS = np.zeros(topo.n_params)
         for i in range(0, chunk, _SUB):
             Sf, Sn = net.cocontents(Gf[i:i + _SUB], Gn[i:i + _SUB], beta=beta, target=target, V0=V0)
-            dS += np.sum((1.0 + gain_err) * Sn - Sf, axis=0)
+            j = np.arange(i, i + len(Sf))
+            d = (1.0 + gain_err) * Sn - Sf
+            if chop:
+                d = np.where((j % 2 == 1)[:, None], Sn - (1.0 + gain_err) * Sf, d)
+            if leak > 0:
+                d = d * ((1.0 - leak) ** (chunk - 1 - j))[:, None]
+            dS += np.sum(d, axis=0)
         acc = keep * acc + _SIGMA * dS / beta
         fire = np.abs(acc) >= theta
         pot, dep = fire & (acc > 0), fire & (acc < 0)
@@ -96,7 +107,8 @@ def train_accumulate_fire(net, cfg, *, seed, beta, theta, chunk, n_chunks, train
             outp, outn = topo.readout
             curve.append((k * chunk, float(separation(V[:, outp] - V[:, outn], net.y))))
     return {"g_final": g, "g_init": g_init, "acc_final": acc, "n_cycles": int(chunk * n_chunks),
-            "n_pulses": int(pulses.sum()), "max_pulses_per_cell": int(pulses.max()), "curve": curve}
+            "n_pulses": int(pulses.sum()), "max_pulses_per_cell": int(pulses.max()), "curve": curve,
+            "gain_err": gain_err}
 
 
 def snr_of(net, cfg, g, eval_seed=12345):

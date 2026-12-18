@@ -2,7 +2,9 @@
 import numpy as np
 import pytest
 
-from batched import BatchedNet, FullDiffNet
+from functools import partial
+
+from batched import BatchedNet, FullDiffNet, HAVE_NUMBA
 from crossbar import build_single_rail
 from coupled import coupled_update, free_voltages, nudged_solve
 from fg_params import fg_device_config
@@ -10,7 +12,12 @@ from manhattan import init_conductances
 from transfer_sweep import _build
 
 
-@pytest.fixture(scope="module", params=[BatchedNet, FullDiffNet])
+_NETS = {"dense": BatchedNet, "arrow_numpy": partial(FullDiffNet, use_numba=False)}
+if HAVE_NUMBA:
+    _NETS["arrow_numba"] = partial(FullDiffNet, use_numba=True)
+
+
+@pytest.fixture(scope="module", params=list(_NETS.values()), ids=list(_NETS))
 def setup(request):
     topo, X, y, phi, dphi, s_fn = _build()
     cfg = fg_device_config()
@@ -38,7 +45,7 @@ def test_nudged_matches_vendored_per_sample(setup, beta):
         np.testing.assert_allclose(Vn[k], ref, atol=1e-9)
 
 
-@pytest.mark.parametrize("beta", [0.1, 1.0])
+@pytest.mark.parametrize("beta", [0.1, 1.0, 10.0, 20.0])
 def test_contrast_matches_vendored_coupled_update(setup, beta):
     topo, X, y, phi, dphi, s_fn, G, net = setup
     dg = net.contrast(G, G, beta=beta, target=0.3)          # same conductances in both phases

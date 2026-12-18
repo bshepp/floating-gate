@@ -9,6 +9,102 @@ import numpy as np
 
 from coupled import _SIGMA
 
+try:                                        # optional: compiled inner loops for FullDiffNet
+    from numba import njit
+    HAVE_NUMBA = True
+except ImportError:                         # pragma: no cover - numpy fallback is tested via use_numba=False
+    HAVE_NUMBA = False
+
+    def njit(*args, **kwargs):
+        return lambda f: f
+
+
+@njit(cache=True)
+def _arrow_newton(W1, b1, w2, gl, Vin, a, inject, Vh, Vo, linear_start, tol, max_iter):
+    """FullDiffNet._relax for every (sample, pattern, subnet) system, each iterated to its own
+    convergence. Vh (B,P,2,H) and Vo (B,P,2) are updated in place. Returns the worst final residual, or
+    -1.0 if any system failed to converge."""
+    B, P, H = Vh.shape[0], Vh.shape[1], Vh.shape[3]
+    rh, D, g2 = np.empty(H), np.empty(H), np.empty(H)
+    worst = 0.0
+    for b in range(B):
+        for p in range(P):
+            for s in range(2):
+                vo = Vo[b, p, s]
+                lin = linear_start
+                it = 0
+                while True:
+                    al = 0.0 if lin else a * vo * vo
+                    ro = -gl[s] * (1.0 + al) * vo + inject[b, p, s]
+                    den = gl[s] * (1.0 + 3.0 * al)
+                    rmax = 0.0
+                    for h in range(H):
+                        vh = Vh[b, p, s, h]
+                        r = 0.0
+                        d = 0.0
+                        for i in range(3):
+                            u = Vin[p, i] - vh
+                            au = 0.0 if lin else a * u * u
+                            r += W1[b, s, h, i] * (1.0 + au) * u
+                            d += W1[b, s, h, i] * (1.0 + 3.0 * au)
+                        ab = 0.0 if lin else a * vh * vh
+                        r -= b1[b, s, h] * (1.0 + ab) * vh
+                        d += b1[b, s, h] * (1.0 + 3.0 * ab)
+                        u2 = vh - vo
+                        a2 = 0.0 if lin else a * u2 * u2
+                        i2 = w2[b, s, h] * (1.0 + a2) * u2
+                        gg = w2[b, s, h] * (1.0 + 3.0 * a2)
+                        r -= i2
+                        d += gg
+                        ro += i2
+                        rh[h], D[h], g2[h] = r, d, gg
+                        if abs(r) > rmax:
+                            rmax = abs(r)
+                    if abs(ro) > rmax:
+                        rmax = abs(ro)
+                    if not lin:
+                        if rmax < tol:
+                            break
+                        if it >= max_iter:
+                            return -1.0
+                    num = 0.0
+                    for h in range(H):
+                        num += g2[h] * rh[h] / D[h]
+                        den += g2[h] - g2[h] * g2[h] / D[h]
+                    dvo = (ro + num) / den
+                    for h in range(H):
+                        Vh[b, p, s, h] += (rh[h] + g2[h] * dvo) / D[h]
+                    vo += dvo
+                    if lin:
+                        lin = False
+                    else:
+                        it += 1
+                Vo[b, p, s] = vo
+                if rmax > worst:
+                    worst = rmax
+    return worst
+
+
+@njit(cache=True)
+def _arrow_cocontent(Vin, Vh, Vo, a):
+    """Per-edge co-content summed over patterns, (B, 10H), in build_full_diff's parameter order."""
+    B, P, H = Vh.shape[0], Vh.shape[1], Vh.shape[3]
+    S = np.zeros((B, 10 * H))
+    for b in range(B):
+        for p in range(P):
+            for s in range(2):
+                base = s * 5 * H
+                vo = Vo[b, p, s]
+                for h in range(H):
+                    vh = Vh[b, p, s, h]
+                    for i in range(3):
+                        u = Vin[p, i] - vh
+                        S[b, base + 3 * h + i] += 0.5 * u * u + 0.25 * a * u ** 4
+                    S[b, base + 3 * H + h] += 0.5 * vh * vh + 0.25 * a * vh ** 4
+                    u = vh - vo
+                    S[b, base + 4 * H + h] += 0.5 * u * u + 0.25 * a * u ** 4
+    return S
+
 
 class BatchedNet:
     """A fixed topology + task + read nonlinearity phi(u) = 1 + a*u^2, relaxed for a batch of conductance
@@ -120,7 +216,8 @@ class FullDiffNet:
     row/column per subnet) and each step is solved in closed form by eliminating the hidden nodes.
     Arrays are shaped (B, P, 2 subnets, H hidden[, 3 inputs])."""
 
-    def __init__(self, topo, X, y, *, a=0.4, V_drive=1.5):
+    def __init__(self, topo, X, y, *, a=0.4, V_drive=1.5, use_numba=None):
+        self.use_numba = HAVE_NUMBA if use_numba is None else bool(use_numba)
         H = topo.n_params // 10
         outp, outn = 4 + H, 5 + 2 * H
         expect = []
@@ -136,6 +233,7 @@ class FullDiffNet:
         self.Vin = (self.X * float(V_drive))[None, :, None, None, :]             # (1, P, 1, 1, 3)
         self.g_leak = np.array([e[2] for e in topo.const_edges], float)          # (2,)
         self.sign = np.array([1.0, -1.0])                                        # +beta*err at outp, - at outn
+        self.Vin2 = np.ascontiguousarray(self.X * float(V_drive))                # (P, 3), for the compiled path
 
     def _split(self, G):
         G = np.atleast_2d(np.asarray(G, float))
@@ -150,6 +248,14 @@ class FullDiffNet:
             Vh, Vo = np.zeros((B, P, 2, H)), np.zeros((B, P, 2))
         else:
             Vh, Vo = (np.broadcast_to(v, s).copy() for v, s in zip(start, ((B, P, 2, H), (B, P, 2))))
+        if self.use_numba:
+            inj = np.ascontiguousarray(np.broadcast_to(np.asarray(inject, float), (B, P, 2)))
+            worst = _arrow_newton(np.ascontiguousarray(W1[:, 0]), np.ascontiguousarray(b1[:, 0]),
+                                  np.ascontiguousarray(w2[:, 0]), gl, self.Vin2, a, inj, Vh, Vo,
+                                  start is None, tol, max_iter)
+            if worst < 0:
+                raise RuntimeError(f"full-diff solve did not converge in {max_iter} iters")
+            return Vh, Vo
         last = np.inf
         for it in range(max_iter + 1):
             u1, u2 = self.Vin - Vh[..., None], Vh - Vo[..., None]
@@ -202,6 +308,8 @@ class FullDiffNet:
         return self._nodes(*self._relax(G, inject=inject, start=self._state(V0)))
 
     def _cocontent(self, Vh, Vo):
+        if self.use_numba:
+            return _arrow_cocontent(self.Vin2, Vh, Vo, self.a)
         s = lambda u: 0.5 * u * u + 0.25 * self.a * u ** 4
         S1 = s(self.Vin - Vh[..., None]).sum(1)                                  # (B, 2, H, 3), summed over P
         Sb, S2 = s(Vh).sum(1), s(Vh - Vo[..., None]).sum(1)                      # (B, 2, H)
