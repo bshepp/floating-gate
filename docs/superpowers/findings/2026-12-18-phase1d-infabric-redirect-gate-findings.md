@@ -14,6 +14,11 @@ be overruled.
 with 6 workers). Seeds 100–119 (gate) and 100–109 (sweeps); no earlier run used them.
 **Rule / audit:** `02`'s two-read coupled sign rule with `β=10` and each edge's contrast integrated over
 10⁴ read pairs before one sign pulse. Gradient source `physical`, write `physical`, `is_physical=True`.
+**Scope (added on merge, 2026-12-18):** the gate ran on the **Phase-1 single-cell nominal**
+(`fg_device_config()`: ν=2, asym=0.3, 8-bit, bidirectional pulses), on a branch cut before Phases 1b and 1c
+reached the local `main`. Phase 1c's **injection-only differential pair** (`fg_diffpair.py`, raw ν=3) is the
+device-faithful write model for the buyable family, and this gate has **not** been run on it. The gate was
+frozen and run under the label "Phase 1b" and renumbered 1d on merge.
 **Scoring:** final-state SNR (the weights at the last write), not the best checkpoint. Mean over seeds,
 with the count of seeds at SNR ≥ 3. One read pair is one free and one nudged relaxation of all 8 patterns.
 
@@ -183,6 +188,10 @@ checkpoint.
   chopping cancels exactly by construction, which is why no gate swept it.
 - **Sweeps are 10 seeds, one knob at a time.** `β=20` reading higher than `β=10` (6.30 against 5.60) is
   within seed spread; on the pilot seeds the order reverses (5.68 against 5.88).
+- **The write model is the Phase-1 single cell, not the Phase-1c differential pair.** Every number here is
+  for bidirectional pulses on one cell per weight. On the injection-only pair the write side differs (cells
+  start at the bottom of range, the step decays with pulse count, pair mismatch is unmodeled), so neither
+  the pass nor the matching tolerance carries over without a re-run.
 - **Provisional device parameters** (literature values, `params_confirmed=False`); **parity-3, one
   topology**; independent free/nudged reads (the hard case); one evaluation noise stream shared by seeds.
 - **The held-out seeds are now used.** Any further gate needs new ones.
@@ -202,17 +211,23 @@ Recorded, not asserted: **`PASS` at tier 1, `idealized_pass_only`. `in_fabric_ac
 
 ## What this licenses next
 
-1. **No change to the tapeout position.** Phase 1's inference-grade PASS stands; an in-fabric learning
-   tapeout is still not earned.
-2. **The open question is now a circuit question**, and this simulator cannot answer it: can a per-synapse
+1. **No change to the access position.** Phase 1b's reading stands: the OTC2902K is a characterization
+   instrument and an inference-grade host, and the in-fabric path is a custom cell. This gate adds one
+   requirement to that cell: a per-synapse two-phase integrator matched to a few parts in 10⁴.
+2. **Re-run on the differential pair.** Phase 1c recorded the two-read rule at SNR 0 for every K up to 10⁴
+   on the pair, at `β=0.1`. This gate shows a weak nudge alone produces that reading on the single cell.
+   Whether the strong-nudge, averaged rule learns on the pair is untested. It is the cheapest next check,
+   and it needs the pair write model wired into `accumulate_fire.py` and its own pre-registration on fresh
+   seeds.
+3. **The open question is now a circuit question**, and this simulator cannot answer it: can a per-synapse
    two-phase integrator present an effective phase mismatch of about 3e-4 or less, for example by using one
    gain path for both phases or by chopping? An answer needs a residual figure from circuit literature or SPICE. With
    that number, the existing `gain_mismatch` sweep already says pass or fail.
-3. **A rule that does not subtract two large numbers** might sidestep the requirement: one that measures
+4. **A rule that does not subtract two large numbers** might sidestep the requirement: one that measures
    the small change in each synapse's voltage directly and integrates that. None has been piloted, and
    **parity-3 with ±1 inputs is the wrong task to pilot it on.** By the symmetry recorded above, a fixed
    offset in such a measurement would cancel exactly over the pattern set, so the rule would look immune
    to its main non-ideality for a reason that does not transfer to other tasks. A fair test needs a task
    without that symmetry, pilots on seeds 0–9, and a new pre-registered gate on fresh seeds.
-4. **Stopping here is also a clean result.** "In-fabric contrastive learning on this array needs
+5. **Stopping here is also a clean result.** "In-fabric contrastive learning on this array needs
    per-synapse phase matching of a few parts in 10⁴" is a reusable transfer lesson for the commons.
