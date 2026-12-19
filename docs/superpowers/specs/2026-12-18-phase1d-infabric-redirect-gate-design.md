@@ -1,8 +1,10 @@
-# Design — Phase 1b: the in-fabric redirect gate (`classify_infabric`)
+# Design — Phase 1d: the in-fabric redirect gate (`classify_infabric`)
 
 **Date:** 2026-12-18 · **Status:** pre-registered and frozen in commit `8baf63f`; run once on the held-out
-seeds the same day. Result: `docs/superpowers/findings/2026-12-18-phase1b-infabric-redirect-gate-findings.md`.
-Only this status line was edited after the run.
+seeds the same day. Result: `docs/superpowers/findings/2026-12-18-phase1d-infabric-redirect-gate-findings.md`.
+After the run only this status line and the phase label were edited: the gate was frozen and run as
+"Phase 1b" on a branch that predated `main`'s device-access gate (Phase 1b) and differential-pair gate
+(Phase 1c), and was renumbered 1d on merge.
 **Parent:** `2026-06-25-phase1-transfer-sim-gate-design.md` (Phase 1). **Follows:** the Phase-1 elevated
 FORECLOSE of the in-fabric rule, as corrected in
 `docs/superpowers/findings/2026-12-16-phase1-noise-interaction-findings.md`.

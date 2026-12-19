@@ -1,4 +1,4 @@
-# Findings — Phase 1b: the in-fabric redirect gate (strong nudge + per-edge averaging)
+# Findings — Phase 1d: the in-fabric redirect gate (strong nudge + per-edge averaging)
 
 **Date:** 2026-12-18
 **Verdict (frozen `classify_infabric`):** `status = PASS`, **`idealized_pass_only = True`**,
@@ -6,7 +6,7 @@
 In words: the in-fabric rule learns parity-3 at realistic read noise if every synapse has an *ideal*
 contrast averager. With a 0.1% gain error in that averager it does not. In-fabric learning at `σ_fg` is
 **not achieved**.
-**Pre-registration:** `docs/superpowers/specs/2026-12-18-phase1b-infabric-redirect-gate-design.md`,
+**Pre-registration:** `docs/superpowers/specs/2026-12-18-phase1d-infabric-redirect-gate-design.md`,
 frozen in commit `8baf63f` before the held-out run. The spec, the candidate and the thresholds were chosen
 in an overnight autonomous session without the user in the loop; §8 of the spec lists the choices that can
 be overruled.

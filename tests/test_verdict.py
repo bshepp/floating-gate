@@ -114,7 +114,7 @@ def test_transfer_flips_to_final_when_params_confirmed():
     assert res["provisional"] is False
 
 
-# --- classify_infabric (Phase 1b), FROZEN 2026-12-18 --------------------------------------------------
+# --- classify_infabric (Phase 1d), FROZEN 2026-12-18 --------------------------------------------------
 import itertools
 
 from verdict import classify_infabric, MIN_FRAC_PASS

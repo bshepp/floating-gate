@@ -1,5 +1,5 @@
-"""Post-hoc diagnostic of the Phase-1b tier-2 failure: why does a small gain error in the per-edge averager
-break the in-fabric rule? Observed-only. It was designed AFTER the Phase-1b gate ran, gates nothing, and no
+"""Post-hoc diagnostic of the Phase-1d tier-2 failure: why does a small gain error in the per-edge averager
+break the in-fabric rule? Observed-only. It was designed AFTER the Phase-1d gate ran, gates nothing, and no
 frozen verdict reads it. It uses the pilot seeds 0-9, never the gate's held-out seeds.
 
 Three clean-read measurements, then one training grid:
@@ -8,7 +8,7 @@ Three clean-read measurements, then one training grid:
   odd symmetry   parity-3 with +-1 inputs on an odd network: pattern -x gives exactly the negated state
   gain grid      averager gain error x nudge strength, the candidate's rule, budget and final-state scoring
 
-See docs/superpowers/findings/2026-12-18-phase1b-infabric-redirect-gate-findings.md."""
+See docs/superpowers/findings/2026-12-18-phase1d-infabric-redirect-gate-findings.md."""
 import argparse
 import json
 import os
@@ -147,7 +147,7 @@ def _print_summary(res):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Post-hoc averager-mismatch diagnostic (Phase 1b).")
+    ap = argparse.ArgumentParser(description="Post-hoc averager-mismatch diagnostic (Phase 1d).")
     ap.add_argument("--out", default="averager_mismatch_parity3.json")
     ap.add_argument("--nproc", type=int, default=4)
     ap.add_argument("--quick", action="store_true", help="tiny local smoke")

@@ -1,4 +1,4 @@
-"""Phase-1b gate runner: pre-registered constants, wiring, determinism. No science numbers."""
+"""Phase-1d gate runner: pre-registered constants, wiring, determinism. No science numbers."""
 import json
 
 import infabric_gate as ig

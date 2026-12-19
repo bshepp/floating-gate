@@ -5,7 +5,7 @@
 array** — the device family that stores an analog weight as non-volatile charge on an
 isolated gate and updates it by a *physical* tunneling / hot-carrier injection event.
 
-**Created:** 2026-06-24. **Status:** Phase 0, Phase 1 and Phase 1b sim gates run (provisional).
+**Created:** 2026-06-24. **Status:** Phase 0, Phase 1 and Phase 1d sim gates run (provisional).
 **In-fabric learning is not achieved.**
 **Phase 0** (H5 read-noise, 2026-06-24) → **PASS** on the buildable half-co-located rule; the in-fabric
 two-read rule forecloses on read noise. **Phase 1** (transfer gate at FG-realistic write-side params,
@@ -18,7 +18,7 @@ retention (ν=3 forecloses even at infinite precision; ν→0 co-design or close
 read noise, not on the write side alone: with clean reads it passes at the same operating point (SNR 6.57).
 The write side still matters, because unequal up/down pulses turn noise-scrambled signs into a drift to the
 device's symmetry point, which is why averaging 10⁴ reads does not rescue it at the weak nudge Phase 1 used.
-**Phase 1b** (in-fabric redirect gate, 2026-12-18, pre-registered, 20 held-out seeds) → **PASS, idealized
+**Phase 1d** (in-fabric redirect gate, 2026-12-18, pre-registered, 20 held-out seeds) → **PASS, idealized
 only**: the same in-fabric rule with a strong nudge (`β=10`) and each synapse averaging its own contrast
 over 10⁴ read pairs learns at `σ_fg` (SNR 5.70, 19/20 seeds). It fails the pre-registered realistic tier:
 with a 0.1% gain error in that per-synapse averager it reads 2.50 (7/20), so `in_fabric_achieved=False`.
@@ -27,7 +27,7 @@ on a per-synapse integrator (3e-4 passes, 1e-3 fails), which is a circuit questi
 settle. See
 `docs/superpowers/findings/2026-06-25-phase1-transfer-sim-gate-findings.md`,
 `docs/superpowers/findings/2026-12-16-phase1-noise-interaction-findings.md` and
-`docs/superpowers/findings/2026-12-18-phase1b-infabric-redirect-gate-findings.md`.
+`docs/superpowers/findings/2026-12-18-phase1d-infabric-redirect-gate-findings.md`.
 **Aspirational / trailing:** no floating-gate device is owned or buyable (see below), so the operating
 point is provisional and nothing is built until access is secured.
 
@@ -98,7 +98,7 @@ device access (Phase 1) and the write side (Phase 1/2), not the math.
 ## Layout
 
 ```
-verdict.py            # FROZEN classify_h5 (Phase 0), classify_transfer (Phase 1), classify_infabric (Phase 1b)
+verdict.py            # FROZEN classify_h5 (Phase 0), classify_transfer (Phase 1), classify_infabric (Phase 1d)
 fg_params.py          # provisional FG operating point (σ_fg, write-side nominal, endurance budget)
 fg_rules.py           # read-averaging model (σ/√K) and endurance write count, for Phase 1
 h5_sweep.py           # Phase 0 runner            -> h5_sweep_parity3.json
@@ -106,8 +106,8 @@ transfer_sweep.py     # Phase 1 runner            -> transfer_parity3.json
 noise_interaction.py  # Phase 1 post-hoc diagnostic -> noise_interaction_parity3.json
 batched.py            # batched two-phase solvers, pinned to the vendored solver (speed only)
 accumulate_fire.py    # the in-fabric rule with per-edge averaging (and its averager non-idealities)
-infabric_gate.py      # Phase 1b runner           -> infabric_parity3.json
-averager_mismatch.py  # Phase 1b post-hoc diagnostic -> averager_mismatch_parity3.json
+infabric_gate.py      # Phase 1d runner           -> infabric_parity3.json
+averager_mismatch.py  # Phase 1d post-hoc diagnostic -> averager_mismatch_parity3.json
 audit.py              # two-axis audit (gradient source x write mechanism), ported from commons
 vendor_02/            # 02's sim, ported verbatim; do not edit
 tests/                # one pytest module per source module (PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q)

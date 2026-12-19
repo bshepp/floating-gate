@@ -1,10 +1,10 @@
-"""Phase-1b in-fabric redirect gate runner. Does ONE pre-registered in-fabric rule learn parity-3 at
+"""Phase-1d in-fabric redirect gate runner. Does ONE pre-registered in-fabric rule learn parity-3 at
 sigma_fg on the FG nominal device? Classified by the frozen classify_infabric (verdict.py).
 
 Everything in the PRE-REGISTERED block below was committed before the held-out run. The configuration
 was chosen from exploratory pilots on seeds 0-9; the gate runs on seeds 100-119, which no earlier run
 touched. Outcomes recorded, not asserted.
-See docs/superpowers/specs/2026-12-18-phase1b-infabric-redirect-gate-design.md."""
+See docs/superpowers/specs/2026-12-18-phase1d-infabric-redirect-gate-design.md."""
 import argparse
 import ctypes
 import dataclasses
@@ -189,7 +189,7 @@ def _print_summary(res):
     v = res["verdict"]
     line = lambda r: f"SNR {r['snr']:.2f}  {round(r['frac_pass'] * len(r['snr_per_seed']))}/{len(r['snr_per_seed'])} seeds >= 3"
     print("=" * 78)
-    print("PHASE-1b in-fabric redirect gate — averaged two-read rule, strong nudge (parity-3, FG nominal)")
+    print("PHASE-1d in-fabric redirect gate — averaged two-read rule, strong nudge (parity-3, FG nominal)")
     print("=" * 78)
     print(f"GATE (frozen classify_infabric): {v['status']}   in_fabric_achieved={v['in_fabric_achieved']}  "
           f"idealized_pass_only={v['idealized_pass_only']}  provisional={v['provisional']}")
@@ -210,7 +210,7 @@ def _print_summary(res):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Phase-1b in-fabric redirect gate.")
+    ap = argparse.ArgumentParser(description="Phase-1d in-fabric redirect gate.")
     ap.add_argument("--out", default="infabric_parity3.json")
     ap.add_argument("--nproc", type=int, default=4)
     ap.add_argument("--quick", action="store_true", help="tiny local smoke")

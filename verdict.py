@@ -136,7 +136,9 @@ def classify_build(*args, **kwargs):
     raise NotImplementedError("classify_build is frozen before Phase 2, not before Phase 0.")
 
 
-# --- Phase 1b: the in-fabric redirect gate -----------------------------------------------------------
+# --- Phase 1d: the in-fabric redirect gate -----------------------------------------------------------
+# Frozen 2026-12-18 on a branch that predated the Phase-1b device-access gate, so the frozen docstring
+# below still says "Phase-1b". It was renumbered 1d on merge; the function is left byte-identical.
 # Fraction of held-out seeds that must individually reach PASS_SNR, so a mean carried by a few seeds
 # cannot pass.
 MIN_FRAC_PASS = 0.75
