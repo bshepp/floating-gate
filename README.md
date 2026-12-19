@@ -5,17 +5,16 @@
 array** — the device family that stores an analog weight as non-volatile charge on an
 isolated gate and updates it by a *physical* tunneling / hot-carrier injection event.
 
-**Created:** 2026-06-24. **Status:** Phase 0 + Phase 1 sim gates run (provisional).
+**Created:** 2026-06-24. **Status:** Phase 0, 1, 1b, 1c and 1d gates run (provisional).
+**In-fabric learning is not achieved.**
 **Phase 0** (H5 read-noise, 2026-06-24) → **PASS** on the buildable half-co-located rule; the in-fabric
 two-read rule forecloses on read noise. **Phase 1** (transfer gate at FG-realistic write-side params,
 2026-06-25) → **PASS (inference-grade)**: the buildable rule learns at a high-precision closed-loop FG
 operating point (`snr_half=10.9`, endurance fine), so a tapeout is *earned for an FG inference
-accelerator* — but the genuinely in-fabric rule **forecloses** (on both read noise *and* the FG write
-side; multi-read averaging cannot rescue it), so **in-fabric learning is not achieved**. The binding
-non-ideality is the FG **update nonlinearity**, not precision/retention (ν=3 forecloses even at infinite
-precision; ν→0 co-design or closed-loop compensation required). The next move is the open
-*read-noise-robust **in-fabric** update* problem (or a characterization tapeout to confirm the
-provisional params). See `docs/superpowers/findings/2026-06-25-phase1-transfer-sim-gate-findings.md`.
+accelerator* — but the genuinely in-fabric rule **forecloses**, so **in-fabric learning is not achieved**.
+For the buildable rule the binding non-ideality is the FG **update nonlinearity**, not precision or
+retention (ν=3 forecloses even at infinite precision; ν→0 co-design or closed-loop compensation required).
+See `docs/superpowers/findings/2026-06-25-phase1-transfer-sim-gate-findings.md`.
 **Phase 1b** (device access, 2026-11-05) → the "not buyable" premise is **corrected**: Okika Devices now sells
 the Georgia Tech / Hasler floating-gate SoC FPAA (RASP 3.0 lineage) as the **OTC2902K** board ($2,499 list).
 The frozen `classify_access` reads **BUY** for the characterization job (it replaces the characterization
@@ -33,6 +32,20 @@ a device-set annealing decay, *not* from renormalization (0 erases at the nomina
 `docs/superpowers/findings/2026-11-08-phase1c-diffpair-injection-only-findings.md`. **Nothing bought yet.** Beware the same vendor's
 FlexAnalog boards: they are the Anadigm AN231E04 switched-cap part, not floating gates. See
 `docs/superpowers/findings/2026-11-05-phase1b-okika-access-findings.md`.
+**Phase 1 follow-up** (2026-12-16, post-hoc; corrects the original Phase-1 attribution): the in-fabric rule
+dies on read noise, not on the write side alone: with clean reads it passes at the same operating point
+(SNR 6.57). The write side still matters, because unequal up/down pulses turn noise-scrambled signs into a
+drift to the device's symmetry point, which is why averaging 10⁴ reads does not rescue it at the weak nudge
+Phase 1 used. See `docs/superpowers/findings/2026-12-16-phase1-noise-interaction-findings.md`.
+**Phase 1d** (in-fabric redirect gate, 2026-12-18, pre-registered, 20 held-out seeds) → **PASS, idealized
+only**: the same in-fabric rule with a strong nudge (`β=10`) and each synapse averaging its own contrast
+over 10⁴ read pairs learns at `σ_fg` (SNR 5.70, 19/20 seeds). It fails the pre-registered realistic tier:
+with a 0.1% gain error in that per-synapse averager it reads 2.50 (7/20), so `in_fabric_achieved=False`.
+The read-noise wall is lifted in principle and replaced by a matching requirement of a few parts in 10⁴
+on a per-synapse integrator (3e-4 passes, 1e-3 fails), which is a circuit question this simulator cannot
+settle. **Scope:** it ran on the Phase-1 single-cell nominal, on a branch that predated Phases 1b and 1c. It
+has **not** been run on Phase 1c's injection-only differential pair, the device-faithful write model for
+this family. See `docs/superpowers/findings/2026-12-18-phase1d-infabric-redirect-gate-findings.md`.
 
 ## The three crossbar cousins (and why only two can learn)
 
@@ -112,21 +125,28 @@ device access (Phase 1) and the write side (Phase 1/2), not the math.
 ## Layout
 
 ```
-verdict.py        # FROZEN classify_h5 (Phase 0), classify_transfer (Phase 1), classify_access (Phase 1b)
-fg_params.py      # pre-registered (provisional) FG operating point + sweeps
-fg_rules.py       # read-averaging model + endurance write-count
-fg_measured.py    # bench measurements -> vendored DeviceConfig (+ CHARACTERIZATION_PROTOCOL)
-fg_access.py      # observed Okika inputs through classify_access -> access_okika.json
-fg_diffpair.py    # Phase-1c injection-only differential-pair learner -> diffpair_parity3.json
+verdict.py            # FROZEN classify_h5 (Phase 0), classify_transfer (Phase 1), classify_access (Phase 1b),
+                      #        classify_infabric (Phase 1d)
+fg_params.py          # pre-registered (provisional) FG operating point + sweeps
+fg_rules.py           # read-averaging model (σ/√K) + endurance write-count
+fg_measured.py        # bench measurements -> vendored DeviceConfig (+ CHARACTERIZATION_PROTOCOL)
+fg_access.py          # observed Okika inputs through classify_access -> access_okika.json
+fg_diffpair.py        # Phase-1c injection-only differential-pair learner -> diffpair_parity3.json
 measurements_template.json  # what the bench fills in for transfer_sweep.py --measured
-h5_sweep.py       # Phase-0 runner -> h5_sweep_parity3.json
-transfer_sweep.py # Phase-1 runner -> transfer_parity3.json (--measured re-runs on a real device)
-vendor_02/        # 02's sim, vendored verbatim
-tests/            # one pytest module per source module; the verdicts are brute-forced
+h5_sweep.py           # Phase-0 runner -> h5_sweep_parity3.json
+transfer_sweep.py     # Phase-1 runner -> transfer_parity3.json (--measured re-runs on a real device)
+noise_interaction.py  # Phase-1 post-hoc diagnostic -> noise_interaction_parity3.json
+batched.py            # batched two-phase solvers, pinned to the vendored solver (speed only)
+accumulate_fire.py    # the in-fabric rule with per-edge averaging (and its averager non-idealities)
+infabric_gate.py      # Phase-1d runner -> infabric_parity3.json
+averager_mismatch.py  # Phase-1d post-hoc diagnostic -> averager_mismatch_parity3.json
+audit.py              # two-axis audit (gradient source x write mechanism), ported from commons
+vendor_02/            # 02's sim, vendored verbatim; do not edit
+tests/                # one pytest module per source module; the verdicts are brute-forced
 docs/superpowers/
-  specs/          # design specs (2026-06-24, 06-25, 11-05, 11-08)
-  plans/          # runner plans + the Okika pre-purchase checklist (11-08)
-  findings/       # Observed / Interpretation, filled as phases run
+  specs/              # design specs and pre-registrations (2026-06-24, 06-25, 11-05, 11-08, 12-18)
+  plans/              # runner plans + the Okika pre-purchase checklist (11-08)
+  findings/           # Observed / Interpretation, one file per gate or diagnostic
 ```
 
 ## Commons

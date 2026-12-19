@@ -23,6 +23,13 @@ from fg_rules import effective_sigma, writes_per_cell
 from fg_measured import device_config_from_measurements
 from h5_sweep import rule_audit   # reuse the two-axis audit mapping (half=cpu,phys; full=phys,phys)
 
+# Training read noise for the clean-read control. POST-HOC (added 2026-12-16, after the gate run): it is
+# a diagnostic, not part of the pre-registered gate, and classify_transfer never sees it. sigma=0 is the
+# only cell that separates a read-side foreclosure from a write-side one; 1e-5 (K=1e6 averaged reads)
+# sits at the two-read rule's known cliff at beta=0.1 (02 Stage 5.x), BELOW the 1e-4 that
+# ROBUST_K_GRID reaches.
+CONTROL_SIGMAS = (0.0, 1e-5)
+
 
 def _build(H=8, a=0.4):
     """Rebuild the parity-3 task + differential crossbar topology + read nonlinearity + co-content
@@ -34,10 +41,10 @@ def _build(H=8, a=0.4):
     return topo, X, y, phi, dphi, s_fn
 
 
-def _snr_at_cfg(rule, cfg, train_sigma, *, H=8, a=0.4, V_drive=1.5, beta=0.1, target=0.3,
-                n_epochs=300, seeds=range(10)):
-    """Mean SNR (separation/floor, 02's task.verdict) over seeds for `rule` trained at DeviceConfig
-    `cfg` and training read noise `train_sigma`; clean-convention eval. Fresh fixed-seed eval RNG ->
+def _snr_per_seed(rule, cfg, train_sigma, *, H=8, a=0.4, V_drive=1.5, beta=0.1, target=0.3,
+                  n_epochs=300, seeds=range(10)):
+    """Per-seed SNR (separation/floor, 02's task.verdict) for `rule` trained at DeviceConfig `cfg` and
+    training read noise `train_sigma`; clean-convention eval. Fresh fixed-seed eval RNG ->
     deterministic."""
     topo, X, y, phi, dphi, s_fn = _build(H, a)
     eval_rng = np.random.default_rng(12345)
@@ -54,7 +61,26 @@ def _snr_at_cfg(rule, cfg, train_sigma, *, H=8, a=0.4, V_drive=1.5, beta=0.1, ta
             raise ValueError(f"unknown rule {rule!r}")
         sep, floor = evaluate_separation(topo, res["g"], X, y, phi, dphi, V_drive, cfg, eval_rng)
         snrs.append(float(task_verdict(sep, floor)["snr"]))
-    return float(np.mean(snrs))
+    return snrs
+
+
+def _snr_at_cfg(rule, cfg, train_sigma, **kw):
+    """Mean SNR over seeds (see _snr_per_seed for the arguments)."""
+    return float(np.mean(_snr_per_seed(rule, cfg, train_sigma, **kw)))
+
+
+def clean_read_control(cfg, *, sigmas=CONTROL_SIGMAS, **kw):
+    """Positive control for attributing a foreclosure: both rules at `cfg` with the training read noise
+    removed (sigma=0) and at the two-read rule's cliff. A rule that passes at sigma=0 but forecloses at
+    sigma_fg is killed by read noise, not by the write side of `cfg`. Observed only; never gates."""
+    out = {}
+    for rule in ("half", "full"):
+        out[rule] = []
+        for sigma in sigmas:
+            snrs = _snr_per_seed(rule, cfg, sigma, **kw)
+            out[rule].append({"train_sigma": float(sigma), "snr": float(np.mean(snrs)),
+                              "snr_per_seed": snrs})
+    return out
 
 
 def min_reads_to_pass(cfg, sigma_fg, *, K_grid=None, H=8, a=0.4, V_drive=1.5, beta=0.1, target=0.3,
@@ -96,9 +122,9 @@ def run_transfer(*, H=8, a=0.4, V_drive=1.5, beta=0.1, target=0.3, n_epochs=300,
                  sigma_fg=SIGMA_FG, endurance_budget=ENDURANCE_BUDGET, params_confirmed=False,
                  K_grid=None, cfg=None):
     """Drive the gate (half rule at the nominal FG cfg), the elevated in-fabric records (the two-read
-    rule, and the multi-read-averaged robust candidate), the endurance check, and the Observed knob
-    sweeps; classify with the frozen classify_transfer; record the two-axis audit for both rules.
-    `cfg` defaults to the pre-registered fg_device_config(); pass a MEASURED DeviceConfig (fg_measured)
+    rule, and the multi-read-averaged robust candidate), the endurance check, the clean-read control, and
+    the Observed knob sweeps; classify with the frozen classify_transfer; record the two-axis audit for both
+    rules. `cfg` defaults to the pre-registered fg_device_config(); pass a MEASURED DeviceConfig (fg_measured)
     with params_confirmed=True to re-run the same frozen gate on a real device (Phase 1b)."""
     seeds = list(seeds)
     cfg = fg_device_config() if cfg is None else cfg
@@ -112,6 +138,7 @@ def run_transfer(*, H=8, a=0.4, V_drive=1.5, beta=0.1, target=0.3, n_epochs=300,
     verdict = classify_transfer(snr_half, snr_full, robust["snr_robust"], wpc, endurance_budget,
                                 robust["robust_reads_K"], params_confirmed=params_confirmed)
 
+    control = clean_read_control(cfg, **kw)                         # Observed; not seen by the verdict
     sweeps = _knob_sweeps(cfg, sigma_fg, **kw)
 
     audit = {}
@@ -128,7 +155,7 @@ def run_transfer(*, H=8, a=0.4, V_drive=1.5, beta=0.1, target=0.3, n_epochs=300,
         "snr_half": float(snr_half), "snr_full": float(snr_full),
         "snr_robust": float(robust["snr_robust"]), "robust_reads_K": int(robust["robust_reads_K"]),
         "writes_per_cell": int(wpc),
-        "verdict": verdict, "sweeps": sweeps, "audit": audit,
+        "verdict": verdict, "clean_read_control": control, "sweeps": sweeps, "audit": audit,
     }
 
 
@@ -151,6 +178,9 @@ def _print_summary(res):
           f"in_fabric_achieved={v['in_fabric_achieved']}")
     print(f"audit: half is_physical={res['audit']['half']['is_physical']}  "
           f"full is_physical={res['audit']['full']['is_physical']}")
+    print("\n-- Observed: clean-read control at the FG nominal (SNR vs training read noise) --")
+    for rule, rows in res["clean_read_control"].items():
+        print(f"  {rule:<12} " + "  ".join(f"{r['train_sigma']:g}:{r['snr']:.2f}" for r in rows))
     print("\n-- Observed: half-rule SNR vs each FG knob (one-at-a-time) --")
     for knob, rows in res["sweeps"].items():
         cells = "  ".join(f"{r['value']}:{r['snr_half']:.2f}" for r in rows)

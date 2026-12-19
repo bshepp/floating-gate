@@ -2,7 +2,8 @@
 only (no science numbers)."""
 import json
 from fg_params import fg_device_config, SIGMA_FG
-from transfer_sweep import _snr_at_cfg, min_reads_to_pass, run_transfer, main
+from transfer_sweep import (_snr_at_cfg, min_reads_to_pass, clean_read_control, run_transfer, main,
+                            CONTROL_SIGMAS)
 
 
 def test_snr_at_cfg_returns_nonneg_and_is_deterministic():
@@ -21,6 +22,19 @@ def test_min_reads_to_pass_reports_snr_and_K_from_grid():
     assert res["snr_robust"] >= 0.0
 
 
+def test_clean_read_control_covers_both_rules_at_zero_noise():
+    # Without a sigma=0 cell, a read-side foreclosure cannot be told apart from a write-side one.
+    assert CONTROL_SIGMAS[0] == 0.0
+    cfg = fg_device_config()
+    ctl = clean_read_control(cfg, sigmas=[0.0], n_epochs=10, seeds=range(2))
+    assert set(ctl) == {"half", "full"}
+    for rule, rows in ctl.items():
+        assert [r["train_sigma"] for r in rows] == [0.0]
+        assert len(rows[0]["snr_per_seed"]) == 2
+        # same number the gate's own SNR path reports for this rule at zero training read noise
+        assert rows[0]["snr"] == _snr_at_cfg(rule, cfg, 0.0, n_epochs=10, seeds=range(2))
+
+
 def test_run_transfer_assembles_gate_elevated_and_audits():
     res = run_transfer(n_epochs=10, seeds=range(2), K_grid=[1, 4])
     assert res["verdict"]["status"] in {"PASS", "BOUNDARY", "FORECLOSE"}
@@ -34,6 +48,9 @@ def test_run_transfer_assembles_gate_elevated_and_audits():
     assert res["audit"]["full"]["is_physical"] is True
     # Observed knob sweeps present and JSON-safe
     assert set(res["sweeps"]) and json.dumps(res)
+    # the clean-read control is recorded alongside, and does not enter the frozen verdict
+    assert [r["train_sigma"] for r in res["clean_read_control"]["full"]] == list(CONTROL_SIGMAS)
+    assert "clean_read_control" not in res["verdict"]
 
 
 def test_run_transfer_endurance_recorded():
@@ -48,7 +65,8 @@ def test_main_quick_writes_json_with_verdict(tmp_path):
     assert out.exists()
     data = json.loads(out.read_text())
     assert set(data) >= {"config", "nominal_cfg", "verdict", "sweeps", "audit",
-                         "snr_half", "snr_full", "snr_robust", "robust_reads_K", "writes_per_cell"}
+                         "snr_half", "snr_full", "snr_robust", "robust_reads_K", "writes_per_cell",
+                         "clean_read_control"}
     assert data["verdict"]["provisional"] is True
     assert res["config"]["n_seeds"] == 2
 

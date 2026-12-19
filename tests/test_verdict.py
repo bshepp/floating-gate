@@ -160,3 +160,90 @@ def test_access_in_fabric_records_are_elevated_not_gating():
         assert res["audit_ceiling"] == ceiling
         assert res["in_fabric_path"] == path
         assert res["vendor_query_needed"] is (flag is None)
+
+
+# --- classify_infabric (Phase 1d), FROZEN 2026-12-18 --------------------------------------------------
+import itertools
+
+from verdict import classify_infabric, MIN_FRAC_PASS
+
+_OK = dict(snr_guard=5.0, is_physical=True, read_pairs=3_000_000, read_budget=3_000_000,
+           max_pulses_per_cell=500, endurance_budget=100_000)
+_MM = dict(snr_mismatch=4.0, frac_pass_mismatch=1.0)          # survives the realistic averager
+_NO = dict(snr_mismatch=0.0, frac_pass_mismatch=0.0)          # does not
+
+
+def test_infabric_pass_needs_mean_and_most_seeds():
+    assert classify_infabric(snr_candidate=4.0, frac_pass=0.8, **_MM, **_OK)["status"] == "PASS"
+    # a mean carried by a few seeds is not a PASS
+    assert classify_infabric(snr_candidate=4.0, frac_pass=0.5, **_MM, **_OK)["status"] == "BOUNDARY"
+    assert classify_infabric(snr_candidate=4.0, frac_pass=MIN_FRAC_PASS, **_MM, **_OK)["status"] == "PASS"
+
+
+def test_infabric_foreclose_and_boundary_bands():
+    assert classify_infabric(snr_candidate=0.5, frac_pass=0.0, **_MM, **_OK)["status"] == "FORECLOSE"
+    assert classify_infabric(snr_candidate=2.0, frac_pass=0.1, **_MM, **_OK)["status"] == "BOUNDARY"
+    assert classify_infabric(snr_candidate=3.0, frac_pass=1.0, **_MM, **_OK)["status"] == "PASS"
+    assert classify_infabric(snr_candidate=1.0, frac_pass=0.0, **_MM, **_OK)["status"] == "BOUNDARY"
+
+
+def test_infabric_idealized_pass_is_not_in_fabric_achieved():
+    res = classify_infabric(snr_candidate=6.0, frac_pass=1.0, **_NO, **_OK)
+    assert res["status"] == "PASS"
+    assert res["in_fabric_achieved"] is False and res["idealized_pass_only"] is True
+    res = classify_infabric(snr_candidate=6.0, frac_pass=1.0, **_MM, **_OK)
+    assert res["in_fabric_achieved"] is True and res["idealized_pass_only"] is False
+    # the realistic tier has its own per-seed floor
+    res = classify_infabric(snr_candidate=6.0, frac_pass=1.0, snr_mismatch=4.0, frac_pass_mismatch=0.5, **_OK)
+    assert res["robust_to_mismatch"] is False and res["in_fabric_achieved"] is False
+
+
+def test_infabric_invalid_when_harness_guard_fails():
+    kw = dict(_OK, snr_guard=2.9)
+    for snr in (0.0, 2.0, 50.0):
+        res = classify_infabric(snr_candidate=snr, frac_pass=1.0, **_MM, **kw)
+        assert res["status"] == "INVALID" and res["in_fabric_achieved"] is False
+
+
+def test_infabric_invalid_when_any_snr_is_not_finite():
+    nan, inf = float("nan"), float("inf")
+    for bad in (dict(snr_candidate=nan), dict(snr_mismatch=nan), dict(snr_guard=nan), dict(snr_candidate=inf)):
+        kw = dict(snr_candidate=6.0, frac_pass=1.0, **_MM, **_OK)
+        kw.update(bad)
+        res = classify_infabric(**kw)
+        assert res["status"] == "INVALID" and res["in_fabric_achieved"] is False
+
+
+def test_infabric_learner_that_is_not_in_fabric_cannot_pass():
+    res = classify_infabric(snr_candidate=9.0, frac_pass=1.0, **_MM, **dict(_OK, is_physical=False))
+    assert res["status"] == "BOUNDARY" and res["in_fabric_achieved"] is False
+
+
+def test_infabric_over_read_budget_cannot_pass():
+    res = classify_infabric(snr_candidate=9.0, frac_pass=1.0, **_MM, **dict(_OK, read_pairs=3_000_001))
+    assert res["status"] == "BOUNDARY" and res["within_read_budget"] is False
+
+
+def test_infabric_endurance_blown_forecloses():
+    res = classify_infabric(snr_candidate=9.0, frac_pass=1.0, **_MM, **dict(_OK, max_pulses_per_cell=100_001))
+    assert res["status"] == "FORECLOSE" and res["endurance_ok"] is False
+
+
+def test_infabric_provisional_until_params_confirmed():
+    assert classify_infabric(snr_candidate=4.0, frac_pass=1.0, **_MM, **_OK)["provisional"] is True
+    assert classify_infabric(snr_candidate=4.0, frac_pass=1.0, params_confirmed=True, **_MM, **_OK)["provisional"] is False
+
+
+def test_infabric_brute_force_invariants():
+    for snr, frac, mm, fmm, guard, phys, pairs, pulses in itertools.product(
+            (0.0, 0.99, 1.0, 2.99, 3.0, 20.0), (0.0, 0.74, 0.75, 1.0), (0.0, 2.99, 3.0), (0.74, 0.75),
+            (0.0, 2.99, 3.0), (True, False), (1, 3_000_000, 3_000_001), (0, 100_000, 100_001)):
+        res = classify_infabric(snr, frac, mm, fmm, guard, phys, pairs, 3_000_000, pulses, 100_000)
+        assert res["status"] in {"PASS", "BOUNDARY", "FORECLOSE", "INVALID"}
+        assert res["in_fabric_achieved"] == (res["status"] == "PASS" and mm >= 3.0 and fmm >= 0.75)
+        assert res["idealized_pass_only"] == (res["status"] == "PASS" and not res["in_fabric_achieved"])
+        if res["status"] == "PASS":
+            assert (snr >= 3.0 and frac >= 0.75 and guard >= 3.0 and phys
+                    and pairs <= 3_000_000 and pulses <= 100_000)
+        if guard < 3.0:
+            assert res["status"] == "INVALID"
