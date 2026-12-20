@@ -156,3 +156,7 @@ Before starting work, read `../00-shared-harness/BULLETIN.md` and
 reuse `02`'s `readnoise.py` + `coupled.py` as the H5 sim reference. Report reusable findings
 (esp. the *sim→hardware transfer* lesson family) up to the commons via the promotion-branch
 handoff. Do **not** edit `06` or `fpaa-neural-net` — the commons↔sibling write boundary.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE). Copyright 2026 Brian Sheppard.
